@@ -111,12 +111,24 @@ export function createDevice({ onState = () => {}, onSample = () => {} } = {}) {
     return cleanup;
   }
 
+  async function restoreCable(s) {
+    if (!s.fallback || s.hasSample || stopped || destroyed || current) return;
+    const epoch = searchId;
+    let granted;
+    try { granted = await serial.getPorts(); } catch { return; }
+    if (epoch !== searchId || destroyed || stopped || current ||
+        !granted.includes(s.fallback) || !isESP(s.fallback)) return;
+    autoUSB = true;
+    await start('usb', () => s.fallback);
+  }
+
   function lost(s) {
     if (!active(s)) return;
-    retire();
+    const closing = retire();
     report('idle', s.type, s.type === 'usb'
       ? 'Đã mất kết nối USB. Cắm lại cáp để tiếp tục.'
-      : 'Đã mất kết nối Bluetooth. Bấm kết nối lại để tiếp tục.');
+      : 'Bluetooth bị ngắt. Kiểm tra mã ghép đôi trên OLED và thông báo ghép nối của hệ điều hành.');
+    if (s.fallback && !s.hasSample) void closing.then(() => restoreCable(s));
   }
 
   async function readUSB(s) {
@@ -161,9 +173,24 @@ export function createDevice({ onState = () => {}, onSample = () => {} } = {}) {
     s.device.addEventListener('gattserverdisconnected', s.lost);
     const server = await s.device.gatt.connect();
     if (!active(s)) return;
-    const service = await server.getPrimaryService(SERVICE);
+    // Windows có thể cần thời gian để người dùng nhập mã trên bo.
+    // Không thử tiếp nếu người dùng từ chối hoặc thiết bị đã ngắt.
+    const deadline = Date.now() + 35000;
+    async function paired(operation) {
+      for (;;) {
+        if (!active(s) || !server.connected) throw new Error('Disconnected');
+        try { return await operation(); }
+        catch (error) {
+          if (!active(s) || !server.connected || Date.now() >= deadline ||
+              !['NetworkError', 'InvalidStateError', 'NotSupportedError'].includes(error.name)) throw error;
+          report('connecting','ble','Đợi ghép đôi. Nhập mã trên OLED vào thông báo Bluetooth của hệ điều hành.');
+          await new Promise(resolve => setTimeout(resolve, 1200));
+        }
+      }
+    }
+    const service = await paired(() => server.getPrimaryService(SERVICE));
     if (!active(s)) return;
-    const ch = await service.getCharacteristic(TELEMETRY);
+    const ch = await paired(() => service.getCharacteristic(TELEMETRY));
     if (!active(s)) return;
     s.characteristic = ch;
     // ESP32 yêu cầu xác thực đọc. Hoàn tất ghép đôi trước khi bật notify
@@ -171,19 +198,12 @@ export function createDevice({ onState = () => {}, onSample = () => {} } = {}) {
     let initial;
     if (ch.properties?.read !== false && typeof ch.readValue === 'function') {
       report('connecting', 'ble', 'Nếu được hỏi, nhập mã 6 số hiện trên màn hình ESP32.');
-      try {
-        initial = decodeFrame(await ch.readValue());
-      } catch (e) {
-        if (!active(s) || !server.connected || e?.name === 'NotAllowedError') throw e;
-        await new Promise(resolve => setTimeout(resolve, 1200));
-        if (!active(s)) return;
-        initial = decodeFrame(await ch.readValue());
-      }
+      initial = decodeFrame(await paired(() => ch.readValue()));
       if (!active(s)) return;
     }
     s.changed = event => receive(s, decodeFrame(event.target.value));
     ch.addEventListener('characteristicvaluechanged', s.changed);
-    await ch.startNotifications();
+    await paired(() => ch.startNotifications());
     if (!active(s)) return;
     watch(s);
     if (!s.hasSample && initial) receive(s, initial);
@@ -192,8 +212,9 @@ export function createDevice({ onState = () => {}, onSample = () => {} } = {}) {
   async function start(type, choose) {
     if (destroyed) return false;
     ++searchId;
+    const fallback = type === 'ble' && current?.type === 'usb' && current.live ? current.port : null;
     const prev = retire();
-    const s = current = { type };
+    const s = current = { type, fallback };
     report('connecting', type, 'Đang kết nối ' + nameOf(type) + '…');
     try {
       // requestPort/requestDevice cần được gọi ngay trong thao tác bấm.
@@ -216,6 +237,7 @@ export function createDevice({ onState = () => {}, onSample = () => {} } = {}) {
         report('idle', type, 'Chưa chọn thiết bị ' + nameOf(type) + '.');
       else report('error', type, errorMessage(error, type));
       await closing;
+      await restoreCable(s);
       return false;
     }
   }

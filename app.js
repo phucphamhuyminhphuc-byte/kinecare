@@ -1,4 +1,4 @@
-import {createDevice} from './device.js';
+import {createDevice} from './device.js?v=2';
 import {register,login} from './vault.js';
 import {esc as e,I,fmt,date,time,duration,degree,modes,metrics,demoData,chartData,mini,lineChart,liveChart,initials,gauge} from './report.js';
 
@@ -223,7 +223,8 @@ function connect(){
  const linked=conn.status==='connected'||conn.status==='stale';
  open('Kết nối thiết bị',`<p class="intro">Dùng ESP32-C3 có KineCare với hai cảm biến trên cùng một chân. Chỉ mở một tab nhận dữ liệu.</p>
  <button class="option" data-act="usb">${I('Usb',27)}<span><b>Cáp USB</b><small>Chọn USB Serial Device của ESP32. Đóng Serial Monitor trước khi kết nối.</small></span>${I('ChevronRight')}</button>
- <button class="option" data-act="ble">${I('Bluetooth',27)}<span><b>Bluetooth</b><small>Vào chế độ 3 trên bo, bấm 3 lần nữa để bật Bluetooth. Chọn ChanThongMinh, nhập mã OLED khi được hỏi.</small></span>${I('ChevronRight')}</button>
+ <button class="option" data-act="ble">${I('Bluetooth',27)}<span><b>Bluetooth</b><small>Vào chế độ 3, nhấn nút 3 thêm một lần. Chọn ChanThongMinh và nhập mã 6 số trên OLED khi được hỏi.</small></span>${I('ChevronRight')}</button>
+ <p class="muted">Nếu Windows ngắt khi ghép đôi, mở Cài đặt → Bluetooth và thiết bị → Thêm thiết bị. Ghép ChanThongMinh bằng mã trên OLED rồi quay lại chọn Bluetooth tại đây.</p>
  <div class="note" id="connectionState" aria-live="polite">${e(conn.message||'Dùng Chrome hoặc Edge. USB sẽ tự nối lại khi trang còn mở và cổng đã được cấp quyền.')}</div>
  ${linked||conn.status==='connecting'?btn('disconnect','Ngắt kết nối','Unplug','btn outline wide'):''}`,'connection');
 }
